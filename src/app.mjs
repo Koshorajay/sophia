@@ -21,6 +21,8 @@ import {
   mealShortages,
   updateShoppingList,
   setTastes,
+  addPerson,
+  removePerson,
   tastesOf,
   preferredVariant,
   TASTES,
@@ -42,6 +44,7 @@ const LIMIT_ACTIONS = new Set([
   'check',
   'shop',
   'tastes',
+  'household',
   'help',
 ]);
 // The chat response keeps the action names the web client already understands.
@@ -130,6 +133,7 @@ export function createApplication({
   synthesizeSpeech,
   geminiAgent,
   geminiFetch,
+  ownAgent,
 } = {}) {
   store ||= env.SOPHIA_TABLE ? new DynamoStore(env.SOPHIA_TABLE) : new FileStore(env.SOPHIA_DATA_DIR || '.data');
   const providerMode = env.SOPHIA_PROVIDER === 'bedrock' ? 'bedrock' : 'demo';
@@ -145,6 +149,8 @@ export function createApplication({
     speech: env.SOPHIA_VOICE === 'polly' ? 'polly' : 'browser',
     // An optional Google Gemini agent the cook can switch on in the chat while Bedrock is unavailable.
     gemini: Boolean(env.GEMINI_API_KEY),
+    // The no-server site: the visitor's own AI, set up in their browser.
+    ...(ownAgent ? { ownAI: ownAgent.label } : {}),
     ...(env.SOPHIA_VOICE === 'polly' ? { voice: env.SOPHIA_POLLY_VOICE || 'Kajal' } : {}),
   };
   // When Bedrock last failed and the offline parser answered. The app shows "Offline mode" from page load
@@ -284,7 +290,22 @@ export function createApplication({
   }
   /** Household preferences first. Anonymous requests such as "one spicy" change a plate whose finish was not asked for,
    * otherwise a second plate with the same requested finish; guests change before household members. */
-  function demoPortions(state, dish, servings, mentioned) {
+  /** "Noor likes it spicy and Ravi wants just ghee": the finish said right after each name belongs to that person. */
+  function namedFinishes(state, dish, t) {
+    const found = state.household.flatMap(p => {
+      const match = new RegExp(`\\b${escapeRegExp(p.name.toLowerCase())}\\b`).exec(t);
+      return match ? [{ name: p.name, start: match.index, end: match.index + match[0].length }] : [];
+    });
+    const finishes = new Map();
+    for (const person of found) {
+      const stop = Math.min(t.length, ...found.filter(o => o.start > person.start).map(o => o.start));
+      const clause = t.slice(person.end, stop).split(/[.;!?]/)[0];
+      const asked = variantsMentioned(dish, clause);
+      if (asked.length === 1) finishes.set(person.name, asked[0].id);
+    }
+    return finishes;
+  }
+  function demoPortions(state, dish, servings, mentioned, byName = new Map()) {
     const portions = Array.from({ length: servings }, (_, i) => {
       const person = state.household[i];
       return {
@@ -292,11 +313,14 @@ export function createApplication({
         variant: person ? preferredVariant(person, dish.id) : dish.defaultVariant,
       };
     });
-    const lastFirst = [...portions.keys()].reverse();
+    for (const portion of portions) if (byName.has(portion.name)) portion.variant = byName.get(portion.name);
+    // Plates asked for by name stay as asked.
+    const lastFirst = [...portions.keys()].reverse().filter(i => !byName.has(portions[i].name));
     for (const variant of mentioned.filter(v => !portions.some(p => p.variant === v))) {
       const index =
         lastFirst.find(i => !mentioned.includes(portions[i].variant)) ??
         lastFirst.find(i => portions.filter(p => p.variant === portions[i].variant).length > 1);
+      if (index === undefined) continue;
       portions[index].variant = variant;
     }
     return portions;
@@ -342,8 +366,77 @@ export function createApplication({
     return { action: 'tastes', arguments: { name: person.name, tastes: list } };
   }
 
+  /** "Add Meera to the family", "remove Noor from the household". */
+  function householdIntent(message) {
+    const match = message
+      .trim()
+      .match(/^(?:please\s+)?(add|remove)\s+(.+?)\s+(?:to|from)\s+(?:the |our |my )?(?:family|household|table)[.!]?$/i);
+    if (!match) return null;
+    const name = match[2].replace(/^\p{Ll}/u, letter => letter.toUpperCase());
+    return { action: 'household', arguments: { op: match[1].toLowerCase(), name } };
+  }
+
+  /** Questions the offline cook can answer from the kitchen itself, without changing anything. */
+  function smallTalk(state, t) {
+    const text = t.trim().replace(/[.!?]+$/, '');
+    const session = state.session?.status === 'cooking' ? state.session : null;
+    const help = reply => ({ action: 'help', reply });
+    if (/^(?:hi|hello|hey|namaste|good (?:morning|afternoon|evening))(?: sophia| there)?$/.test(text))
+      return help(
+        `Hello! ${session ? `We’re cooking ${session.title}. ${nextInstruction(state)}` : 'Try “Dal for the three of us”, or ask “What can I cook with my pantry?”'}`,
+      );
+    if (/^(?:help|what can (?:you|i) (?:do|say|ask)|how (?:does this|do you) work)$/.test(text))
+      return help(
+        'Say “Dal for the three of us” to plan, “done” to move on, “actually no chilli for Ravi” to change a plate, “do I have everything for dal?” to check the pantry, “Noor loves ghee” to remember a taste, or “add Meera to the family”.',
+      );
+    if (/^(?:thanks|thank you|thank you so much|great|nice|awesome)(?: sophia)?$/.test(text))
+      return help('You’re welcome. Enjoy your meal.');
+    if (/^(?:bye|goodbye|good night|see you)(?: sophia)?$/.test(text)) return help('Goodbye. Happy eating.');
+    if (
+      /\bwho(?:'s| is| all is)? (?:eating|at the table|in (?:the |my |our )?(?:family|household))\b|\bwho gets what\b/.test(
+        t,
+      )
+    ) {
+      const dish = session && catalog.find(d => d.id === session.dishId);
+      return help(
+        dish
+          ? `${session.title}: ${session.portions.map(p => `${p.name} gets ${finishLabel(dish.id, p.variant).toLowerCase()}`).join(', ')}.`
+          : `At the table: ${state.household.map(p => p.name).join(', ')}.`,
+      );
+    }
+    if (
+      /\bingredients?\b|\bwhat(?:'s| is| goes)? (?:in|into) (?:it|this|the)\b/.test(t) &&
+      !/\b(?:add|omit|remove|without|missing|have)\b/.test(t)
+    ) {
+      const named = matchRecipes(t)[0]?.id;
+      const dish = catalog.find(d => d.id === (named || session?.dishId));
+      if (!dish) return help('Which dish? For example, “What are the ingredients for poha?”');
+      const items =
+        session?.dishId === dish.id
+          ? session.ingredients
+          : ingredientsFor(dish.id, demoPortions(state, dish, state.household.length || 1, []));
+      return help(
+        `${dish.name} needs ${items.map(i => `${i.name.toLowerCase()} (${i.quantity} ${i.unit})`).join(', ')}.`,
+      );
+    }
+    if (/\bhow (?:long|much time)\b/.test(t)) {
+      if (!session) return help('Plan a dish first, then ask me how long is left.');
+      const minutes = session.steps
+        .filter(s => s.status !== 'completed')
+        .reduce((total, s) => total + (s.durationMinutes || 0), 0);
+      return help(`About ${minutes} minutes of timed cooking is left, plus preparation and serving.`);
+    }
+    if (/^(?:repeat(?: that| it| the step)?|say (?:that|it) again|come again|pardon)$/.test(text))
+      return help(nextInstruction(state));
+    return null;
+  }
+
   function demoIntent(message, state) {
-    const t = message.toLowerCase().replace(/’/g, "'");
+    // "Take the onion out" means the same as "remove the onion".
+    const t = message
+      .toLowerCase()
+      .replace(/’/g, "'")
+      .replace(/\btake (?:the |any )?(.+?) (?:out|off)\b/, 'remove the $1');
     const { named, target } = chatTarget(state, t);
     const cooking = state.session?.status === 'cooking';
     const activeDish = cooking ? catalog.find(d => d.id === state.session.dishId) : null;
@@ -362,6 +455,10 @@ export function createApplication({
         reply:
           'Sophia’s demo handles taste preferences, not allergy-safe preparation. For an allergy, plan separate ingredients and equipment from the start; splitting a shared dish later does not undo cross-contact.',
       };
+    const household = householdIntent(message);
+    if (household) return household;
+    const chat = smallTalk(state, t);
+    if (chat) return chat;
     const listWords = /\b(?:shopping list|grocery list|my list|the list|to list)\b/;
     if (
       /\b(?:add|put|save)\b/.test(t) &&
@@ -418,6 +515,14 @@ export function createApplication({
     }
     const taste = tasteIntent(state, t);
     if (taste) return taste;
+    // "Ravi doesn't want chilli tonight" makes his plate mild; it is not an ingredient to leave out of the pot.
+    const noHeat =
+      /\b(?:no|not|without|skip|hold|doesn't want|does not want|don't want|do not want|can't (?:have|handle|take))\s+(?:the |any |more )?(?:chill?(?:i|ie)s?|chili|spice|spicy)\b/;
+    if (activeDish && target && noHeat.test(t) && activeDish.variants.some(v => v.id === 'mild')) {
+      if (target.variant === 'mild')
+        return { action: 'help', reply: `${target.name}’s portion is already mild. ${nextInstruction(state)}` };
+      return { action: 'alter', arguments: { variant: 'mild', portionName: target.name } };
+    }
     if (switchTo.length && named.length > 1)
       return { action: 'help', reply: 'Change one person’s finish at a time, for example “Make Ravi’s spicy”.' };
     if (switchTo.length && target) {
@@ -433,7 +538,11 @@ export function createApplication({
         };
       return { action: 'alter', arguments: { variant: switchTo[0].id, portionName: target.name } };
     }
-    if (/what.*cook.*(?:have|pantry)|cook.*with.*(?:have|pantry)/.test(t)) {
+    if (
+      /what.*cook.*(?:have|pantry)|cook.*with.*(?:have|pantry)|what (?:should|can|shall) (?:i|we) (?:cook|make|eat)|\bsuggest\b|\b(?:something|ideas?) for (?:breakfast|lunch|dinner)\b|what'?s for (?:breakfast|lunch|dinner)/.test(
+        t,
+      )
+    ) {
       const servings = state.household.length || 1;
       const choices = catalog
         .map(dish => {
@@ -512,7 +621,11 @@ export function createApplication({
       // The named portion builder is authoritative for custom maps.
       return {
         action: 'plan',
-        arguments: { dishId, servings, portions: demoPortions(state, dish, servings, mentioned) },
+        arguments: {
+          dishId,
+          servings,
+          portions: demoPortions(state, dish, servings, mentioned, namedFinishes(state, dish, t)),
+        },
       };
     }
     const omit = t.match(
@@ -642,7 +755,11 @@ export function createApplication({
       }
       case 'tastes':
         next = setTastes(requested, args);
-        reply = `${next.activity.at(-1).message}${requested.session?.status === 'cooking' ? ' Tonight’s plates stay as planned; say “Make Ravi’s spicy” to change one now.' : ''}`;
+        reply = `${next.activity.at(-1).message}${requested.session?.status === 'cooking' ? ` Tonight’s plates stay as planned; say “Make ${args.name}’s spicy” to change one now.` : ''}`;
+        break;
+      case 'household':
+        next = args.op === 'add' ? addPerson(requested, args) : removePerson(requested, args);
+        reply = `${next.activity.at(-1).message}${args.op === 'add' ? ' Tell me their taste, for example “' + args.name + ' loves ghee”.' : ''}`;
         break;
       case 'forecast':
         forecast = forecastGroceries(requested, { weeks: 4, awayDays: args.awayDays || 0, confirmPantry: false });
@@ -656,14 +773,20 @@ export function createApplication({
 
   async function agentChat(requested, message, engine = 'bedrock') {
     const gemini = engine === 'gemini';
-    const name = gemini ? 'Gemini' : 'Bedrock';
-    const limit = Number((gemini ? env.SOPHIA_MAX_DAILY_GEMINI : env.SOPHIA_MAX_DAILY_CALLS) || (gemini ? 150 : 100));
+    const own = engine === 'own';
+    const name = own ? ownAgent.label : gemini ? 'Gemini' : 'Bedrock';
+    const limit = Number(
+      (own ? env.SOPHIA_MAX_DAILY_OWN : gemini ? env.SOPHIA_MAX_DAILY_GEMINI : env.SOPHIA_MAX_DAILY_CALLS) ||
+        (own ? 500 : gemini ? 150 : 100),
+    );
     if (!Number.isInteger(limit) || limit < 1 || limit > 10000)
       throw new Error('Daily model-call limits must be 1-10000.');
     // Every model call, including each tool round, counts toward that engine's daily quota and is reserved first.
     const reserve = async () => {
       const day = new Date().toISOString().slice(0, 10);
-      if (!(await durable('check', () => store.consumeQuota(gemini ? `gemini:${day}` : day, limit)))) {
+      if (
+        !(await durable('check', () => store.consumeQuota(own ? `own:${day}` : gemini ? `gemini:${day}` : day, limit)))
+      ) {
         const e = new Error(
           `Today’s ${name} limit is reached. Cooking buttons and history still work. Try again tomorrow.`,
         );
@@ -694,9 +817,11 @@ export function createApplication({
     };
     let answer;
     try {
-      const agent = gemini
-        ? geminiAgent || (await import('./gemini.mjs')).runGeminiAgent
-        : interpret || (await import('./bedrock.mjs')).runBedrockAgent;
+      const agent = own
+        ? ownAgent.run
+        : gemini
+          ? geminiAgent || (await import('./gemini.mjs')).runGeminiAgent
+          : interpret || (await import('./bedrock.mjs')).runBedrockAgent;
       answer = await agent(
         message,
         {
@@ -718,7 +843,7 @@ export function createApplication({
       );
     } catch (err) {
       // Real Bedrock failures go to the server log (terminal or CloudWatch) with AWS's own error, never the prompt.
-      if (gemini ? !geminiAgent && !geminiFetch : !interpret && !bedrockClient)
+      if (own ? false : gemini ? !geminiAgent && !geminiFetch : !interpret && !bedrockClient)
         console.error(
           `[sophia] ${name} request failed: ${err.cause?.name || err.name}: ${err.cause?.message || err.message}`,
         );
@@ -736,7 +861,7 @@ export function createApplication({
       ...(forecast ? { forecast } : {}),
       ...(answer?.usage ? { usage: answer.usage } : {}),
       ...(answer?.toolCalls ? { toolCalls: answer.toolCalls } : {}),
-      engine: gemini ? 'gemini' : 'bedrock',
+      engine: own ? 'own' : gemini ? 'gemini' : 'bedrock',
     };
   }
 
@@ -744,20 +869,22 @@ export function createApplication({
     const requested = recordRequest(state, message);
     // Gemini is opt-in per message (the chat toggle) and only when this server has a Gemini key.
     const gemini = engine === 'gemini' && provider.gemini;
+    const own = engine === 'own' && Boolean(ownAgent);
+    const optional = own ? 'own' : gemini ? 'gemini' : null;
     // Short cooking commands don't need a model; the engine answers them instantly, even in AI mode.
     const quick = QUICK_COMMAND.test(message.trim().toLowerCase().replace(/’/g, "'"));
     let result;
-    if ((providerMode !== 'bedrock' && !gemini) || (gemini && quick)) result = demoChat(requested, message);
+    if ((providerMode !== 'bedrock' && !optional) || (optional && quick)) result = demoChat(requested, message);
     else {
       try {
-        result = await agentChat(requested, message, gemini ? 'gemini' : 'bedrock');
-        if (!gemini) bedrockFailedAt = 0;
+        result = await agentChat(requested, message, optional || 'bedrock');
+        if (!optional) bedrockFailedAt = 0;
       } catch (err) {
         // When the model can't answer (account not enabled, outage, timeout), keep cooking with the offline
         // parser. The response is flagged so the app can show an "Offline mode" badge; replies stay clean
         // because they are read aloud. Storage (503) errors, and Bedrock's daily limit (429), stay errors.
-        if (err.status !== 502 && !(gemini && err.status === 429)) throw err;
-        if (!gemini) bedrockFailedAt = Date.now();
+        if (err.status !== 502 && !(optional && err.status === 429)) throw err;
+        if (!optional) bedrockFailedAt = Date.now();
         const offline = demoChat(requested, message);
         result = {
           ...offline,
@@ -903,6 +1030,10 @@ export function createApplication({
           }
           case '/api/pantry':
             state = updatePantry(state, body);
+            break;
+          case '/api/household':
+            if (!['add', 'remove'].includes(body.op)) throw new Error('Choose add or remove.');
+            state = (body.op === 'add' ? addPerson : removePerson)(state, { name: body.name });
             break;
           case '/api/tastes':
             state = setTastes(state, { name: body.name, tastes: body.tastes });

@@ -5,3 +5,4 @@ submission/
 package-lock.json
 *.md
 infra/
+dist/

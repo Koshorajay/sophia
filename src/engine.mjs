@@ -129,6 +129,34 @@ export function setTastes(state, { name, tastes } = {}) {
   );
   return next;
 }
+const MAX_HOUSEHOLD = 6;
+/** Add someone to the table. They start mild; change that with setTastes. */
+export function addPerson(state, { name } = {}) {
+  const clean = String(name || '')
+    .trim()
+    .replace(/\s+/g, ' ');
+  if (!/^\p{L}[\p{L}\p{M}' -]{0,29}$/u.test(clean)) throw new Error('Give a name of up to 30 letters.');
+  if (state.household.some(p => p.name.toLowerCase() === clean.toLowerCase()))
+    throw new Error(`${clean} is already in this household.`);
+  if (state.household.length >= MAX_HOUSEHOLD) throw new Error(`A household holds up to ${MAX_HOUSEHOLD} people.`);
+  const next = change(state);
+  next.household.push({ id: `person-${next.revision}`, name: clean, preference: 'mild', tastes: ['mild'] });
+  activity(next, 'household', `Added ${clean} to the household.`);
+  return next;
+}
+/** Remove someone from future plans. A meal in progress keeps its plates. */
+export function removePerson(state, { name } = {}) {
+  const wanted = String(name || '')
+    .trim()
+    .toLowerCase();
+  const person = state.household.find(p => p.name.toLowerCase() === wanted);
+  if (!person) throw new Error(`Choose someone in this household: ${state.household.map(p => p.name).join(', ')}.`);
+  if (state.household.length === 1) throw new Error('Keep at least one person in the household.');
+  const next = change(state);
+  next.household = next.household.filter(p => p.id !== person.id);
+  activity(next, 'household', `Removed ${person.name} from the household.`);
+  return next;
+}
 function normalizedPortions(state, dishId, servings, portions) {
   const dish = catalog.find(item => item.id === dishId);
   if (!dish) throw new Error('Choose a dish from the curated recipe collection.');

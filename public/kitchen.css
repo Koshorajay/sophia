@@ -1182,3 +1182,52 @@ html[data-voice='thinking'] .mic-large::after {
     flex: none;
   }
 }
+
+/* Adding and removing family members. */
+.person-remove {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-left: auto;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.person-remove:hover {
+  background: var(--sage);
+}
+.person-form {
+  display: flex;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.person-form input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--white);
+  font: inherit;
+  font-size: 14px;
+}
+
+/* "Use your own AI" settings. */
+.ai-dialog .field {
+  margin: 0 0 12px;
+}
+.ai-dialog [hidden] {
+  display: none;
+}
+.ai-dialog select,
+.ai-dialog input {
+  width: 100%;
+}
+.ai-error {
+  color: #9a513a;
+  font-size: 14px;
+}

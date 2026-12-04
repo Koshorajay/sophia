@@ -168,9 +168,18 @@ function tastesCard() {
         )
         .join(
           '',
-        )}${saved.length < 4 && choices.length ? `<select class="taste-add" data-taste-add="${name}" aria-label="Add a taste for ${name}" ${busy}><option value="">+ Add</option>${choices.map(id => `<option value="${esc(id)}">${esc(label(id))}</option>`).join('')}</select>` : ''}</div></li>`;
+        )}${saved.length < 4 && choices.length ? `<select class="taste-add" data-taste-add="${name}" aria-label="Add a taste for ${name}" ${busy}><option value="">+ Add</option>${choices.map(id => `<option value="${esc(id)}">${esc(label(id))}</option>`).join('')}</select>` : ''}</div>${people.length > 1 ? `<button class="person-remove" data-action="person-remove" data-name="${name}" aria-label="Remove ${name} from the household" title="Remove ${name}" ${busy}>${icon('close', 13)}</button>` : ''}</li>`;
     })
-    .join('')}</ul></section>`;
+    .join(
+      '',
+    )}</ul>${people.length < 6 ? `<form id="person-form" class="person-form"><label class="visually-hidden" for="person-name">New family member</label><input id="person-name" name="name" maxlength="30" placeholder="Add a family member" autocomplete="off" required ${busy}><button class="button button-outline button-small" type="submit" ${busy}>Add</button></form>` : ''}</section>`;
+}
+/** After someone joins or leaves, the portion builder starts again from the new household. */
+function householdChanged() {
+  ui.portions = [];
+  ui.servings = Math.min(6, Math.max(1, ui.state.household?.length || 3));
+  initPortions();
+  render();
 }
 function saveTastes(name, tastes, message) {
   return mutate('/api/tastes', { name, tastes }, message);
@@ -520,7 +529,7 @@ function historyView() {
 
 function aside() {
   const activity = activityFeed(4);
-  return `<aside class="aside" aria-label="Sophia assistant and kitchen activity"><section class="assistant-card" id="assistant"><div class="assistant-head"><div class="assistant-head-row"><div class="assistant-identity"><span class="assistant-orb" aria-hidden="true"></span><div><strong>Ask Sophia</strong><p>Your kitchen companion</p></div></div>${providerBadge()}</div><div class="assistant-toggles">${voiceRepliesButton()}${geminiToggle()}</div></div><div class="chat-transcript" id="chat-transcript" role="log" aria-live="polite" aria-relevant="additions text">${ui.messages.map(m => `<div class="chat-entry ${m.role}"><div class="chat-entry-label">${m.role === 'assistant' ? icon('spark', 12) + ' Sophia' : m.voice ? icon('mic', 12) + ' You, by voice' : 'You'}</div><div class="chat-entry-body">${esc(m.content)}</div></div>`).join('')}${ui.busy ? '<div class="chat-entry"><div class="chat-entry-label">Sophia</div><div class="chat-entry-body">A moment, I’m checking your kitchen…</div></div>' : ''}</div><div class="chat-chips"><button class="chat-chip" data-chat="What can I cook with my pantry?" title="What can I cook with what I have?">What can I cook?</button><button class="chat-chip" data-chat="What is my next cooking step?" title="Help me with my next step">Next step</button><button class="chat-chip" data-chat="How does the grocery forecast work?" title="Plan next month's groceries">Plan groceries</button></div><form id="chat-form" class="chat-form"><label class="visually-hidden" for="chat-input">Ask Sophia</label><input id="chat-input" name="message" placeholder="Type, or tap the mic" maxlength="1500" autocomplete="off" required ${ui.busy ? 'disabled' : ''}>${micButton('chat-mic')}<button class="send-button" type="submit" aria-label="Send message" ${ui.busy ? 'disabled' : ''}>${icon('send', 15)}</button></form>${voiceBar()}</section>
+  return `<aside class="aside" aria-label="Sophia assistant and kitchen activity"><section class="assistant-card" id="assistant"><div class="assistant-head"><div class="assistant-head-row"><div class="assistant-identity"><span class="assistant-orb" aria-hidden="true"></span><div><strong>Ask Sophia</strong><p>Your kitchen companion</p></div></div>${providerBadge()}</div><div class="assistant-toggles">${voiceRepliesButton()}${aiToggle()}</div></div><div class="chat-transcript" id="chat-transcript" role="log" aria-live="polite" aria-relevant="additions text">${ui.messages.map(m => `<div class="chat-entry ${m.role}"><div class="chat-entry-label">${m.role === 'assistant' ? icon('spark', 12) + ' Sophia' : m.voice ? icon('mic', 12) + ' You, by voice' : 'You'}</div><div class="chat-entry-body">${esc(m.content)}</div></div>`).join('')}${ui.busy ? '<div class="chat-entry"><div class="chat-entry-label">Sophia</div><div class="chat-entry-body">A moment, I’m checking your kitchen…</div></div>' : ''}</div><div class="chat-chips"><button class="chat-chip" data-chat="What can I cook with my pantry?" title="What can I cook with what I have?">What can I cook?</button><button class="chat-chip" data-chat="What is my next cooking step?" title="Help me with my next step">Next step</button><button class="chat-chip" data-chat="How does the grocery forecast work?" title="Plan next month's groceries">Plan groceries</button></div><form id="chat-form" class="chat-form"><label class="visually-hidden" for="chat-input">Ask Sophia</label><input id="chat-input" name="message" placeholder="Type, or tap the mic" maxlength="1500" autocomplete="off" required ${ui.busy ? 'disabled' : ''}>${micButton('chat-mic')}<button class="send-button" type="submit" aria-label="Send message" ${ui.busy ? 'disabled' : ''}>${icon('send', 15)}</button></form>${voiceBar()}</section>
     ${tastesCard()}
     <section class="help-card"><span class="eyebrow">A little less guesswork</span><h3>Tomorrow's groceries,<br>from yesterday's meals.</h3><p>Suggestions learn from the meals you cook.</p><button class="text-button" data-view="groceries">Explore your grocery plan ${icon('arrow', 12)}</button></section>
     <section class="activity-card"><span class="eyebrow">Around your kitchen</span><ul class="activity-list">${activity.length ? activity.map(a => `<li><div>${esc(a.message)}${a.count > 1 ? ` <span class="activity-count" title="Repeated ${a.count} times">×${a.count}</span>` : ''}<time datetime="${esc(a.at)}">${date(a.at)}${a.count > 1 ? ' · latest' : ''}</time></div></li>`).join('') : '<li><div>Your kitchen is ready. Choose a dish to get started.</div></li>'}</ul><button class="text-button" data-action="reset" style="font-size:12px">Reset sample kitchen</button></section></aside>`;
@@ -548,15 +557,90 @@ function handsFreeButton(className = '') {
   if (!speechRecognition()) return '';
   return `<button type="button" class="hands-free-toggle ${className} ${ui.voice.handsFree ? 'on' : ''}" data-action="hands-free" aria-pressed="${ui.voice.handsFree}" title="Keep listening between turns">Hands-free ${ui.voice.handsFree ? 'on' : 'off'}</button>`;
 }
-const GEMINI_KEY = 'sophia-gemini-ai';
-/** Opt-in switch for the Google Gemini agent; shown only when the server has Gemini configured. */
-function geminiToggle() {
-  if (!ui.provider?.gemini) return '';
-  return `<button type="button" class="voice-replies ai-toggle ${ui.useGemini ? 'on' : ''}" data-action="toggle-gemini" aria-pressed="${!!ui.useGemini}" title="Use Google Gemini to understand free conversation. It acts only through Sophia's tools.">${icon('spark', 15)} AI: Gemini ${ui.useGemini ? 'on' : 'off'}</button>`;
+const AI_TOGGLE_KEY = 'sophia-gemini-ai';
+/** The optional AI that can be switched on: the server's Gemini, or the visitor's own on the no-server site. */
+function aiName() {
+  return ui.provider?.browser ? ui.provider.ownAI || '' : ui.provider?.gemini ? 'Gemini' : '';
 }
-function restoreGeminiPreference() {
+function saveAIPreference() {
   try {
-    ui.useGemini = localStorage.getItem(GEMINI_KEY) === 'on';
+    localStorage.setItem(AI_TOGGLE_KEY, ui.useAI ? 'on' : 'off');
+  } catch {
+    /* The choice lasts for this page without storage. */
+  }
+}
+function aiToggle() {
+  const settings = label =>
+    ui.provider?.browser
+      ? `<button type="button" class="voice-replies ai-toggle" data-action="ai-settings" title="Optional: use your own AI API key. It stays in this browser.">${icon('spark', 15)} ${label}</button>`
+      : '';
+  const name = aiName();
+  if (!name) return settings('Use your own AI');
+  return `<button type="button" class="voice-replies ai-toggle ${ui.useAI ? 'on' : ''}" data-action="toggle-ai" aria-pressed="${!!ui.useAI}" title="Use ${esc(name)} to understand free conversation. It acts only through Sophia's tools.">${icon('spark', 15)} AI: ${esc(name)} ${ui.useAI ? 'on' : 'off'}</button>${settings('Key')}`;
+}
+/** No-server site only: choose a provider and save or remove the visitor's own key. */
+function aiDialog() {
+  const { providers } = window.sophiaBrowser;
+  const saved = window.sophiaBrowser.aiChoice();
+  const dialog = document.createElement('dialog');
+  dialog.className = 'reset-dialog ai-dialog';
+  dialog.innerHTML = `<form><span class="eyebrow">Optional</span><h2>Use your own AI</h2><p>Sophia works without it. With your own API key you can talk to it in your own words. Any usage is billed by your provider to your account.</p>
+    <div class="field"><label for="ai-provider">Provider</label><select id="ai-provider" name="provider">${Object.entries(
+      providers,
+    )
+      .map(
+        ([id, p]) => `<option value="${id}">${esc(id === 'custom' ? 'Other (OpenAI-compatible)' : p.label)}</option>`,
+      )
+      .join('')}</select></div>
+    <div class="field" data-ai-address><label for="ai-address">API address</label><input id="ai-address" name="baseUrl" type="url" placeholder="https://example.com/v1" autocomplete="off"></div>
+    <div class="field"><label for="ai-model">Model</label><input id="ai-model" name="model" autocomplete="off" spellcheck="false"></div>
+    <div class="field"><label for="ai-key">API key</label><input id="ai-key" name="key" type="password" autocomplete="off" spellcheck="false"></div>
+    <p class="small muted" data-ai-note></p><p role="alert" class="ai-error"></p>
+    <div class="dialog-actions"><button class="button button-quiet" type="button" data-ai="cancel">Cancel</button>${saved ? '<button class="button button-quiet" type="button" data-ai="remove">Remove key</button>' : ''}<button class="button button-primary" type="submit">Save</button></div></form>`;
+  document.body.append(dialog);
+  const field = name => dialog.querySelector(`[name="${name}"]`);
+  const describe = () => {
+    const id = field('provider').value;
+    const preset = providers[id];
+    dialog.querySelector('[data-ai-address]').hidden = id !== 'custom';
+    field('model').value = saved?.provider === id ? saved.model : preset.model || '';
+    field('model').placeholder = 'A model from your provider that supports tools';
+    dialog.querySelector('[data-ai-note]').textContent =
+      `The key is saved only in this browser and sent only to ${preset.host}. Don’t add it on a shared computer.`;
+  };
+  field('provider').value = saved?.provider || 'gemini';
+  field('baseUrl').value = saved?.baseUrl || '';
+  describe();
+  field('provider').addEventListener('change', describe);
+  const apply = async choice => {
+    window.sophiaBrowser.setAI(choice);
+    dialog.close();
+    ui.useAI = Boolean(choice);
+    ui.offlineFallback = false;
+    saveAIPreference();
+    applyEnvelope(await api('/api/state'));
+    render();
+    toast(choice ? `${aiName()} AI is on: talk naturally.` : 'Your AI key was removed from this browser.');
+  };
+  dialog.addEventListener('submit', async event => {
+    event.preventDefault();
+    try {
+      await apply(Object.fromEntries(new FormData(event.target)));
+    } catch (error) {
+      dialog.querySelector('.ai-error').textContent = error.message;
+    }
+  });
+  dialog.addEventListener('click', event => {
+    const choice = event.target.closest('[data-ai]')?.dataset.ai;
+    if (choice === 'cancel') dialog.close();
+    if (choice === 'remove') apply(null);
+  });
+  dialog.addEventListener('close', () => dialog.remove());
+  dialog.showModal();
+}
+function restoreAIPreference() {
+  try {
+    ui.useAI = localStorage.getItem(AI_TOGGLE_KEY) === 'on';
   } catch {
     /* Gemini stays off without storage. */
   }
@@ -671,13 +755,13 @@ function render() {
 /** Which brain answered: Bedrock, the labelled offline fallback while Bedrock is unavailable, or the local demo. */
 /** The server saw Bedrock fail recently, so the chat answers offline unless Gemini is on. */
 function bedrockKnownOffline() {
-  return Boolean(ui.provider?.bedrockOffline) && !(ui.useGemini && ui.provider?.gemini);
+  return Boolean(ui.provider?.bedrockOffline) && !(ui.useAI && aiName());
 }
 function providerBadge() {
-  if (ui.useGemini && ui.provider?.gemini && !ui.offlineFallback)
-    return `<span class="provider-badge gemini" title="Google Gemini understands your words; Sophia's kitchen engine still decides what's allowed.">Gemini AI</span>`;
-  if ((ui.provider.mode === 'bedrock' || ui.useGemini) && (ui.offlineFallback || bedrockKnownOffline()))
-    return `<span class="provider-badge offline" title="AWS Bedrock isn't available for this account right now, so replies use Sophia's offline parser. It switches back automatically.">Offline mode</span>`;
+  if (ui.useAI && aiName() && !ui.offlineFallback)
+    return `<span class="provider-badge gemini" title="${esc(aiName())} understands your words; Sophia's kitchen engine still decides what's allowed.">${esc(aiName())} AI</span>`;
+  if ((ui.provider.mode === 'bedrock' || ui.useAI) && (ui.offlineFallback || bedrockKnownOffline()))
+    return `<span class="provider-badge offline" title="The AI isn't answering right now, so replies use Sophia's built-in commands. It switches back automatically.">Offline mode</span>`;
   return `<span class="provider-badge" title="${esc(ui.provider.label)}">${ui.provider.mode === 'bedrock' ? 'AWS Bedrock' : 'Demo mode'}</span>`;
 }
 
@@ -697,13 +781,17 @@ async function sendChat(message, { spoken = false, heard = '' } = {}) {
   try {
     const result = await api('/api/chat', {
       message,
-      ...(ui.useGemini && ui.provider?.gemini ? { engine: 'gemini' } : {}),
+      ...(ui.useAI && aiName() ? { engine: ui.provider.browser ? 'own' : 'gemini' } : {}),
     });
     const wasOffline = ui.offlineFallback || bedrockKnownOffline();
     applyEnvelope(result);
     const offline = result.fallback === 'offline';
     if (offline && !wasOffline)
-      toast('AWS AI is unavailable right now, so Sophia is using offline mode. The badge shows when this changes.');
+      toast(
+        ui.useAI && aiName()
+          ? `${result.fallbackReason || `${aiName()} didn’t answer.`} Sophia used its built-in commands instead.`
+          : 'AWS AI is unavailable right now, so Sophia is using offline mode. The badge shows when this changes.',
+      );
     ui.offlineFallback = offline;
     if (result.forecast) {
       ui.forecast = result.forecast;
@@ -1423,19 +1511,16 @@ app.addEventListener('click', async event => {
     document.querySelector('#assistant')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     document.querySelector('#chat-input')?.focus({ preventScroll: true });
   }
-  if (action === 'toggle-gemini') {
-    ui.useGemini = !ui.useGemini;
+  if (action === 'ai-settings') return aiDialog();
+  if (action === 'toggle-ai') {
+    ui.useAI = !ui.useAI;
     ui.offlineFallback = false;
-    try {
-      localStorage.setItem(GEMINI_KEY, ui.useGemini ? 'on' : 'off');
-    } catch {
-      /* The choice lasts for this page without storage. */
-    }
+    saveAIPreference();
     render();
     toast(
-      ui.useGemini
-        ? 'Gemini AI is on: talk naturally. It can take a few seconds to answer.'
-        : 'Gemini AI is off: Sophia uses its built-in commands.',
+      ui.useAI
+        ? `${aiName()} AI is on: talk naturally. It can take a few seconds to answer.`
+        : `${aiName()} AI is off: Sophia uses its built-in commands.`,
     );
     return;
   }
@@ -1515,6 +1600,10 @@ app.addEventListener('click', async event => {
   if (action === 'list-add-shortages') {
     const result = await mutate('/api/shopping-list', { op: 'add-shortages' });
     if (result?.reply) toast(result.reply);
+  }
+  if (action === 'person-remove') {
+    const name = button.dataset.name;
+    if (await mutate('/api/household', { op: 'remove', name }, `${name} was removed.`)) householdChanged();
   }
   if (action === 'taste-first' || action === 'taste-remove') {
     const person = (ui.state.household || []).find(p => p.name === button.dataset.name);
@@ -1649,6 +1738,11 @@ app.addEventListener('submit', async event => {
   const formData = new FormData(form);
   if (form.id === 'chat-form') return sendChat(String(formData.get('message') || ''));
   if (ui.busy) return;
+  if (form.id === 'person-form') {
+    const name = String(formData.get('name') || '').trim();
+    if (await mutate('/api/household', { op: 'add', name }, `${name} joined the table.`)) householdChanged();
+    return;
+  }
   if (form.id === 'plan-form') {
     const names = ui.portions.map(p => p.name.trim().toLowerCase());
     if (new Set(names).size !== names.length)
@@ -1766,7 +1860,7 @@ async function boot() {
       restoreConversation();
       restoreTimer();
       restoreVoicePreference();
-      restoreGeminiPreference();
+      restoreAIPreference();
       setVoiceState('idle');
       setInterval(tick, 250);
     }

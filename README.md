@@ -7,7 +7,9 @@ Sophia is a cooking companion for Alexa+. It helps one person cook one meal for 
 Sophia's kitchen is an **MCP server** (spec 2025-11-25, Streamable HTTP), the open standard Alexa+ integrations use. The web app in this repo simulates the Alexa+ experience on an Echo Show-style screen: you talk, an Amazon Bedrock agent calls Sophia's tools, and Sophia talks back.
 
 > Built for the [Amazon Developer "Build, Ship, Shape" hackathon](https://amazonappdev2026.devpost.com/), Alexa+ track and AWS Builder mini challenge.
-> Demo video: **https://youtu.be/bkmaL6ltxig** · Hosted demo: **https://p2h4hezy1h.execute-api.us-east-1.amazonaws.com** (access code in the Devpost testing notes)
+> **[Try it in your browser](https://koshorajay.github.io/sophia/)** · [Demo video](https://youtu.be/bkmaL6ltxig)
+>
+> The video shows the AWS deployment used during the hackathon. The live site is the same app running entirely in your browser, with no server: your kitchen is saved on your device, voice replies use the browser's voice, and AI chat is optional with your own API key.
 
 ## What it does
 
@@ -18,6 +20,9 @@ Sophia's kitchen is an **MCP server** (spec 2025-11-25, Streamable HTTP), the op
 - **Optional Gemini AI.** While Bedrock is unavailable on a new AWS account, an "AI: Gemini" switch in the chat lets Google Gemini understand free conversation, through the very same tools and rules. Off by default; short commands like "done" never need a model.
 - **Talks back.** Turn on Voice replies and Sophia reads every answer and each new step aloud: with the Amazon Polly neural voice Kajal (Indian English) when deployed, or the browser's own voice locally.
 - **Checks the pantry before you start.** "Do I have everything for dal?" lists what's short, and "add them to my shopping list" saves it. Nothing is ever ordered or paid for.
+- **Fits your family.** Add or remove people ("add Meera to the family" or the Family tastes card); plans follow.
+- **Bring your own AI.** On the live site, "Use your own AI" takes a key for Gemini, OpenAI, Claude, OpenRouter, Groq, Mistral or any OpenAI-compatible address (including a model on your own computer). The model can only act through Sophia's tools. The key stays in your browser and is sent only to that provider; your provider bills any usage.
+- **Works offline.** The static site can be installed as an app and keeps working without a connection.
 - **Remembers across sessions.** Household preferences, the meal in progress ("where was I?") and every meal you confirm cooking.
 - **Groceries from what you actually cooked.** Monthly staples and weekly fresh items come only from meals you confirmed cooking, never from recipes you merely asked about, and each line says why it's there.
 
@@ -110,7 +115,11 @@ Each MCP session gets its own demo household. To cook in the same household as t
 
 One CloudFormation stack: CloudFront + private S3 for the app, API Gateway + Lambda for the API and MCP endpoint, DynamoDB for households, Bedrock for the agent, Polly for spoken replies, least-privilege IAM. See [docs/AWS_SETUP.md](docs/AWS_SETUP.md).
 
-The hosted demo is deployed with `--cloudfront no`, because CloudFront needs account verification on a new AWS account: Lambda serves the web app itself through API Gateway, and everything else is the same.
+The hackathon demo was deployed with `--cloudfront no`, because CloudFront needs account verification on a new AWS account: Lambda served the web app itself through API Gateway.
+
+## Static site (no server)
+
+`npm run build` writes `dist/`: the same app and kitchen engine running in the browser, with stand-ins for the server-only modules (see `web/`). GitHub Actions publishes it to GitHub Pages on every push to `main`. It has no MCP endpoint; run `npm start` for that.
 
 ## Recipes
 
@@ -136,6 +145,7 @@ Every dish and every finish is walked through planning, the split, completion, p
 | `src/bedrock.mjs` | Bedrock Converse agent loop |
 | `src/app.mjs`, `src/store.mjs` | HTTP API, sessions, persistence, quotas |
 | `server.mjs`, `lambda.mjs` | Local server and AWS Lambda entry points |
+| `web/`, `scripts/build-static.mjs` | The no-server build: browser backend, offline support |
 | `public/` | Web app: Alexa+ simulation, kitchen mode, voice |
 | `infra/`, `scripts/` | CloudFormation template, packaging and deployment |
 | `tests/` | Automated tests |
@@ -146,7 +156,7 @@ Every dish and every finish is walked through planning, the split, completion, p
 - Sophia can't see your kitchen. Steps count as done when you say so, and pantry amounts are estimates from recipes.
 - Splitting a shared dish handles taste preferences, not allergies. Allergy-safe cooking needs separate ingredients and equipment from the start.
 - Recipes are simplified templates written for this project; timings are approximate.
-- The hosted demo uses one shared access code, not user accounts.
+- The static site keeps one kitchen per browser; there are no accounts or sync between devices.
 
 ## License
 
